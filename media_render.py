@@ -6,6 +6,7 @@ import sys
 import threading
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from time import sleep
 
 import Ice
@@ -102,22 +103,19 @@ class MediaRenderI(Spotifice.MediaRender):
             logger.error(f"Error starting stream: {e.reason}")
             raise Spotifice.StreamError(reason="Strean setup failed")
 
-        self.player.play(self.chunk_reader(current.id))
+        self.player.play(partial(self.read_chunk, self.provider, current.id))
         if not self.player.confirm_play_starts():
             raise Spotifice.PlayerError(reason="Failed to confirm playback")
 
-    def chunk_reader(self, render_id):
-        provider = self.provider
-
-        def read_chunk(chunk_size):
-            try:
-                return provider.get_chunk(render_id, chunk_size)
-            except Spotifice.IOError as e:
-                logger.error(f"Playback of track '{e.item}' aborted: {e.reason}")
-            except Ice.Exception as e:
-                logger.critical(e)
-
-        return read_chunk
+    def read_chunk(self, provider, render_id, chunk_size):
+        try:
+            return provider.get_chunk(render_id, chunk_size)
+        except Spotifice.IOError as e:
+            logger.error(f"Playback of track '{e.item}' aborted: {e.reason}")
+        except Spotifice.StreamError as e:
+            logger.info(f"Stream closed while reading: {e.reason}")
+        except Ice.Exception as e:
+            logger.critical(e)
 
     def stop(self, current=None):
         if self.provider and current:
